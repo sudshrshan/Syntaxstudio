@@ -12,3 +12,4 @@ app.use('/api/admin', require('./routes/admin'));
 app.use((e, _q, res, _n) => { console.error(e); res.status(500).json({ error: 'Server error' }); });
 init().then(() => app.listen(process.env.PORT || 4000, () => console.log('API on :' + (process.env.PORT || 4000))))
   .catch(e => { console.error('DB init failed', e); process.exit(1); });
+module.exports = app;
