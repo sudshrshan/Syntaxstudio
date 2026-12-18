@@ -33,6 +33,10 @@ app.use(
 
 app.use(express.json({ limit: '100kb' }));
 
+// Health check runs BEFORE DB init so you can confirm the serverless function is alive
+app.get('/', (_req, res) => res.json({ service: 'syntax-studio-api', ok: true }));
+app.get('/health', (_req, res) => res.json({ ok: true }));
+
 let initPromise;
 function ensureDbInit() {
   if (!initPromise) {
@@ -53,14 +57,17 @@ app.use(async (_req, _res, next) => {
   }
 });
 
-app.get('/', (_req, res) => res.json({ service: 'syntax-studio-api', ok: true }));
-app.get('/health', (_req, res) => res.json({ ok: true }));
 app.use('/api/public', require('./routes/public'));
 app.use('/api/admin', require('./routes/admin'));
 
+// Temporary diagnostic error handler — remove `detail` once login works
 app.use((e, _q, res, _n) => {
   console.error(e);
-  res.status(500).json({ error: 'Server error' });
+  res.status(500).json({
+    error: 'Server error',
+    code: e?.code || null,
+    detail: e?.message || null,
+  });
 });
 
 if (!process.env.VERCEL) {
