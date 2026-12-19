@@ -1,198 +1,233 @@
-export const esc = s =>
-  String(s ?? '').replace(/[&<>"']/g, c => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;',
-  }[c]));
+'use client';
+export const dynamic = 'force-dynamic';
 
-export const LOGO = (s = 46) =>
-  `<svg viewBox="0 0 100 100" fill="none" width="${s}" height="${s}"><path d="M27 33L11 50L27 67M73 33L89 50L73 67" stroke="#C59B4E" stroke-width="4.5"/><path d="M62 24C56 17 41 17 37 28C33 38 45 45 50 50C55 55 67 62 63 72C59 83 44 83 38 76" stroke="#C59B4E" stroke-width="4.2" stroke-linecap="round"/><path d="M58 26C53 20 42 20 39 29C36 37 47 43 52 48C57 53 69 60 65 71C61 80 48 81 42 75" stroke="#C59B4E" stroke-width="2" stroke-linecap="round"/><path d="M21 79L31 79L69 21L79 21" stroke="#C59B4E" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+import { useState } from 'react';
+import { api, useApi, remove, toast } from '../../../../lib/api';
+import { invHTML, fmtD, inr } from '../../../../lib/invoice';
+import { Empty, Modal } from '../../../../components/ui';
 
-export const fmtD = d => (d ? d.split('-').reverse().join('/') : '[DD/MM/YYYY]');
+const today = (offset = 0) => {
+  const d = new Date();
+  d.setDate(d.getDate() + offset);
+  return d.toISOString().slice(0, 10);
+};
 
-export function words(n) {
-  const ones = [
-    '', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine',
-    'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen',
-    'Seventeen', 'Eighteen', 'Nineteen',
-  ];
-  const tens = [
-    '', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety',
-  ];
+const emptyItem = () => ({ d: 'Website design & development', sub: '', qty: 1, rate: '' });
 
-  const twoDigits = num => {
-    num = Math.floor(num);
-    if (num < 20) return ones[num];
-    const t = Math.floor(num / 10);
-    const o = num % 10;
-    return tens[t] + (o ? ' ' + ones[o] : '');
-  };
+const emptyForm = () => ({
+  name: '',
+  phone: '',
+  email: '',
+  pin: '',
+  addr: '',
+  date: today(),
+  due: today(7),
+  adv: 0,
+  items: [emptyItem()],
+});
 
-  const threeDigits = num => {
-    num = Math.floor(num);
-    const h = Math.floor(num / 100);
-    const rem = num % 100;
-    let out = '';
-    if (h) out += ones[h] + ' Hundred';
-    if (rem) out += (out ? ' ' : '') + twoDigits(rem);
-    return out;
-  };
-
-  let num = Math.round(Number(n) || 0);
-  if (num === 0) return 'Zero';
-
-  const parts = [];
-  const crore = Math.floor(num / 1e7);
-  if (crore) {
-    parts.push(`${threeDigits(crore)} Crore`);
-    num %= 1e7;
-  }
-
-  const lakh = Math.floor(num / 1e5);
-  if (lakh) {
-    parts.push(`${twoDigits(lakh)} Lakh`);
-    num %= 1e5;
-  }
-
-  const thousand = Math.floor(num / 1e3);
-  if (thousand) {
-    parts.push(`${twoDigits(thousand)} Thousand`);
-    num %= 1e3;
-  }
-
-  if (num) parts.push(threeDigits(num));
-
-  return parts.join(' ');
-}
-
-export const inr = n =>
-  '₹ ' + Number(n || 0).toLocaleString('en-IN', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-
-export function invHTML(v, S = {}) {
-  const items = Array.isArray(v?.items) ? v.items : [];
-  const sub = items.reduce(
-    (a, i) => a + (Number(i.rate) || 0) * (Number(i.qty) || 0),
-    0
-  );
-  const adv = Number(v?.adv) || 0;
-  const tot = Math.max(0, sub - adv);
-  const ph = (x, p) => (x ? esc(x) : `[${p}]`);
-
-  return `<div class="inv"><div class="top"></div><div class="in"><div class="h"><div style="display:flex;gap:12px;align-items:center;margin-top:8px"><div>${LOGO(80)}<div style="font:600 22px 'Cormorant Garamond';letter-spacing:.1em;margin-top:2px">SYNTAX STUDIO</div><div class="gl" style="text-align:center;font-size:7.5px">WEB DEVELOPER</div></div></div>
- <div style="width:330px"><h1>INVOICE</h1><div style="text-align:right"><b style="font-size:14px">${esc(S.name)}</b><div class="sm">Syntax Studio, Freelance Web Developer</div><div class="sm">${esc(S.addr)}</div><div class="sm">${esc(S.iphone)} | ${esc(S.email)}</div></div></div></div>
- <div class="h" style="margin-top:34px"><div><div class="gl">Billed to</div><b style="font-size:14px;display:block;margin-top:4px">${esc(v?.name)}</b><div class="sm" style="width:240px">${esc(v?.addr)}${v?.pin ? ' – ' + esc(v.pin) : ''}</div><div class="sm">${esc(v?.phone)}</div><div class="sm">${esc(v?.email)}</div></div>
- <div style="width:300px;font-size:11.5px">${[['Invoice number:', v?.no], ['Invoice date:', fmtD(v?.date)], ['Due date:', fmtD(v?.due)]].map(r => `<div style="display:flex;justify-content:space-between;margin-bottom:9px"><i>${r[0]}</i><i style="color:#475569">${esc(r[1])}</i></div>`).join('')}</div></div>
- <table style="margin-top:44px"><tr><th>DESCRIPTION</th><th>RATE</th><th>QTY</th><th>AMOUNT</th></tr>${items.map(i => {
-    const qty = Number(i.qty) || 0;
-    const rate = Number(i.rate) || 0;
-    return `<tr><td><b>${esc(i.d)}</b>${i.sub ? `<div class="sm" style="font-size:10px">${esc(i.sub)}</div>` : ''}</td><td>${rate ? inr(rate) : 'Included'}</td><td>${esc(qty)}</td><td>${rate ? inr(rate * qty) : 'Included'}</td></tr>`;
-  }).join('')}</table>
- <div style="width:300px;margin:18px 0 0 auto;font-size:12px"><div style="display:flex;justify-content:space-between;padding:5px 12px"><b>Subtotal:</b><i>${inr(sub)}</i></div><div style="display:flex;justify-content:space-between;padding:5px 12px"><b>GST:</b><i>Not applicable</i></div><div style="display:flex;justify-content:space-between;padding:5px 12px"><b>Advance received:</b><i>– ${inr(adv)}</i></div><div class="tot"><span><i>Total due:</i></span><span>${inr(tot)}</span></div><div class="sm" style="text-align:right;font-size:10px;margin-top:8px">Amount in words: Rupees ${words(tot)} Only</div></div>
- <div style="border-top:1px solid #C59B4E;margin-top:62px;padding-top:16px;display:flex;justify-content:space-between"><div style="width:300px"><div class="gl" style="font-size:8px">Authorised signature</div><div style="font:600 36px 'Dancing Script',cursive;color:#1e2a78;border-bottom:1.5px solid #0F172A;padding:6px 0 2px;margin-top:4px">${esc(S.name)}</div><b style="display:block;margin-top:5px">${esc(S.name)}</b><div class="sm">Syntax Studio</div></div>
- <div style="width:310px;font-size:11.5px"><div class="gl" style="margin-bottom:8px">Please make payment to</div>${[['Account name', S.accName], ['Bank', S.bank, 'Bank Name'], ['Account no.', S.accNo, 'Account Number'], ['IFSC', S.ifsc, 'IFSC Code'], ['UPI ID', S.upi, 'yourname@upi'], ['PAN', S.pan, 'PAN']].map(r => `<div style="display:flex;justify-content:space-between;margin-bottom:4px"><i style="color:#64748b">${r[0]}</i><b>${ph(r[1], r[2])}</b></div>`).join('')}</div></div></div>
- <div class="ft">This is a non-GST invoice. The supplier is not registered under GST.<br>Payment due within 7 days. Source files, hosting and admin access are handed over on full payment.<br><b style="color:#C59B4E;font-size:12px">Thank you for your business</b></div></div>`;
-}
-
-const BASE_PRINT_CSS = `
-  * { box-sizing: border-box; }
-  body { margin: 0; padding: 24px; background: #f8fafc; color: #0f172a; font-family: system-ui, -apple-system, sans-serif; }
-  .inv { width: 794px; margin: 0 auto; background: #fff; border: 1px solid #e2e8f0; }
-  .top { height: 8px; background: #C59B4E; }
-  .in { padding: 32px 40px; }
-  .h { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; }
-  .gl { color: #9A732E; text-transform: uppercase; letter-spacing: .12em; font-size: 9px; font-weight: 600; }
-  .sm { color: #475569; font-size: 11.5px; line-height: 1.45; }
-  h1 { margin: 0 0 8px; font-size: 28px; letter-spacing: .18em; text-align: right; color: #0f172a; }
-  table { width: 100%; border-collapse: collapse; font-size: 12px; }
-  th { text-align: left; padding: 10px 12px; background: #0f172a; color: #fff; font-size: 10px; letter-spacing: .1em; }
-  td { padding: 10px 12px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
-  .tot { display: flex; justify-content: space-between; padding: 10px 12px; margin-top: 6px; background: #fef9ec; border-top: 2px solid #C59B4E; font-weight: 700; font-size: 14px; }
-  .ft { padding: 18px 40px 28px; border-top: 1px solid #e2e8f0; text-align: center; font-size: 11px; color: #64748b; line-height: 1.6; }
-  @media print { body { padding: 0; background: #fff; } .inv { border: none; width: 100%; } }
-`;
-
-function buildDocumentHTML(v, S = {}, extraCss = '') {
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(v?.no || 'Invoice')}</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600&family=Dancing+Script:wght@600&display=swap"><style>${BASE_PRINT_CSS}\n${extraCss}</style></head><body>${invHTML(v, S)}</body></html>`;
-}
-
-export function openInvoicePreview(v, S = {}, extraCss = '') {
-  if (typeof window === 'undefined') return;
-  const win = window.open('', '_blank', 'width=900,height=760');
-  if (!win) {
-    throw new Error('Popup blocked. Allow popups for this site to preview the invoice.');
-  }
-  win.document.open();
-  win.document.write(buildDocumentHTML(v, S, extraCss));
-  win.document.close();
-  win.focus();
-  setTimeout(() => {
-    try {
-      win.print();
-    } catch {}
-  }, 350);
-}
-
-export async function downloadInvoicePDF(v, S = {}, extraCss = '') {
-  if (typeof document === 'undefined') return;
-
-  const host = document.createElement('div');
-  host.style.position = 'fixed';
-  host.style.left = '-10000px';
-  host.style.top = '0';
-  host.style.width = '794px';
-  host.style.background = '#ffffff';
-  host.innerHTML = `<style>${BASE_PRINT_CSS}\n${extraCss}</style>${invHTML(v, S)}`;
-  document.body.appendChild(host);
-
+async function download(v, S) {
+  const h = document.createElement('div');
+  h.style.cssText = 'position:fixed;left:-9999px;top:0;width:794px;background:#fff';
+  h.innerHTML = invHTML(v, S);
+  document.body.append(h);
   try {
     const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
       import('html2canvas'),
       import('jspdf'),
     ]);
-
-    const target = host.querySelector('.inv') || host;
-    const canvas = await html2canvas(target, {
+    const target = h.firstElementChild || h;
+    const c = await html2canvas(target, {
       scale: 1.5,
       useCORS: true,
       logging: false,
-      backgroundColor: '#ffffff',
+      backgroundColor: '#fff',
     });
-
-    const imgData = canvas.toDataURL('image/jpeg', 0.92);
-    const pdf = new jsPDF({
-      orientation: 'portrait',
-      unit: 'pt',
-      format: 'a4',
-      compress: true,
-    });
-
+    const pdf = new jsPDF({ orientation: 'p', unit: 'pt', format: 'a4', compress: true });
     const pageW = pdf.internal.pageSize.getWidth();
     const pageH = pdf.internal.pageSize.getHeight();
-    const imgH = (canvas.height * pageW) / canvas.width;
+    const imgH = (c.height * pageW) / c.width;
+    let left = imgH;
+    let y = 0;
 
-    let heightLeft = imgH;
-    let position = 0;
-
-    pdf.addImage(imgData, 'JPEG', 0, position, pageW, imgH, undefined, 'FAST');
-    heightLeft -= pageH;
-
-    while (heightLeft > 0) {
-      position = heightLeft - imgH;
+    pdf.addImage(c.toDataURL('image/jpeg', 0.9), 'JPEG', 0, y, pageW, imgH, undefined, 'FAST');
+    left -= pageH;
+    while (left > 0) {
+      y = left - imgH;
       pdf.addPage();
-      pdf.addImage(imgData, 'JPEG', 0, position, pageW, imgH, undefined, 'FAST');
-      heightLeft -= pageH;
+      pdf.addImage(c.toDataURL('image/jpeg', 0.9), 'JPEG', 0, y, pageW, imgH, undefined, 'FAST');
+      left -= pageH;
     }
-
-    const safeNo = String(v?.no || 'invoice').replace(/[^a-zA-Z0-9-_]/g, '_');
-    pdf.save(`${safeNo}.pdf`);
+    pdf.save(`${v.no || 'invoice'}.pdf`);
   } catch {
-    openInvoicePreview(v, S, extraCss);
+    toast('Could not create the PDF');
   } finally {
-    host.remove();
+    h.remove();
   }
+}
+
+export default function Invoices() {
+  const [list, load] = useApi('/admin/invoices');
+  const [S] = useApi('/admin/settings');
+  const [view, setView] = useState(null);
+  const [f, setF] = useState(emptyForm);
+  const [saving, setSaving] = useState(false);
+  const [downloadingId, setDownloadingId] = useState(null);
+
+  const setField = (k, v) => setF(p => ({ ...p, [k]: v }));
+  const setItem = (i, k, v) =>
+    setF(p => ({ ...p, items: p.items.map((it, idx) => (idx === i ? { ...it, [k]: v } : it)) }));
+  const addItem = () => setF(p => ({ ...p, items: [...p.items, emptyItem()] }));
+  const delItem = i =>
+    setF(p => ({ ...p, items: p.items.length > 1 ? p.items.filter((_, idx) => idx !== i) : [emptyItem()] }));
+
+  const subtotal = (f.items || []).reduce((a, i) => a + (Number(i.qty) || 0) * (Number(i.rate) || 0), 0);
+  const totalDue = Math.max(0, subtotal - (Number(f.adv) || 0));
+
+  async function onSubmit(e) {
+    e.preventDefault();
+    const items = (f.items || [])
+      .map(i => ({
+        d: String(i.d || '').trim(),
+        sub: String(i.sub || '').trim(),
+        qty: Math.max(1, Number(i.qty) || 1),
+        rate: Math.max(0, Number(i.rate) || 0),
+      }))
+      .filter(i => i.d);
+
+    if (!items.length) return toast('Add at least one product or service');
+
+    setSaving(true);
+    try {
+      const v = await api('/admin/invoices', {
+        method: 'POST',
+        body: {
+          name: f.name,
+          phone: f.phone,
+          email: f.email,
+          pin: f.pin,
+          addr: f.addr,
+          date: f.date,
+          due: f.due,
+          adv: Number(f.adv) || 0,
+          items,
+        },
+      });
+      toast(`${v.no} generated`);
+      setF(emptyForm());
+      load();
+    } catch (err) {
+      toast(err.message || 'Failed to generate invoice');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function onDownload(v) {
+    if (!S) return;
+    setDownloadingId(v.id);
+    try {
+      await download(v, S);
+    } finally {
+      setDownloadingId(null);
+    }
+  }
+
+  return (
+    <>
+      <h2>Invoices</h2>
+      <form className="card" onSubmit={onSubmit}>
+        <div className="two">
+          <div><label>Client name</label><input value={f.name} onChange={e => setField('name', e.target.value)} required /></div>
+          <div><label>Phone no.</label><input value={f.phone} onChange={e => setField('phone', e.target.value)} required /></div>
+          <div><label>Email</label><input type="email" value={f.email} onChange={e => setField('email', e.target.value)} required /></div>
+          <div><label>Pincode</label><input pattern="[0-9]{6}" maxLength={6} value={f.pin} onChange={e => setField('pin', e.target.value)} required /></div>
+        </div>
+        <label>Address</label>
+        <input value={f.addr} onChange={e => setField('addr', e.target.value)} required />
+
+        <div className="two">
+          <div><label>Invoice generation date</label><input type="date" value={f.date} onChange={e => setField('date', e.target.value)} required /></div>
+          <div><label>Due date</label><input type="date" value={f.due} onChange={e => setField('due', e.target.value)} required /></div>
+        </div>
+
+        <div style={{ marginTop: 18 }}>
+          <div className="row" style={{ marginBottom: 8 }}>
+            <b>Products / Services</b>
+            <button type="button" className="btn o s" onClick={addItem}>+ Add item</button>
+          </div>
+          {(f.items || []).map((it, i) => (
+            <div className="card" key={i} style={{ padding: 14, marginBottom: 10 }}>
+              <div className="two">
+                <div><label>Product / service</label><input value={it.d} onChange={e => setItem(i, 'd', e.target.value)} required /></div>
+                <div><label>Details (optional)</label><input value={it.sub} onChange={e => setItem(i, 'sub', e.target.value)} /></div>
+                <div><label>Quantity</label><input type="number" min="1" value={it.qty} onChange={e => setItem(i, 'qty', e.target.value)} required /></div>
+                <div><label>Price / rate (₹)</label><input type="number" min="0" step="0.01" value={it.rate} onChange={e => setItem(i, 'rate', e.target.value)} required /></div>
+              </div>
+              <div className="row" style={{ marginTop: 8 }}>
+                <span className="mu">Line total: {inr((Number(it.qty) || 0) * (Number(it.rate) || 0))}</span>
+                {f.items.length > 1 && (
+                  <button type="button" className="btn d s" onClick={() => delItem(i)}>Remove</button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="two">
+          <div><label>Advance received (₹)</label><input type="number" min="0" value={f.adv} onChange={e => setField('adv', e.target.value)} /></div>
+          <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', paddingBottom: 4 }}>
+            <span className="mu">Subtotal: {inr(subtotal)}</span>
+            <b>Total due: {inr(totalDue)}</b>
+          </div>
+        </div>
+
+        <button className="btn" style={{ marginTop: 16 }} disabled={saving}>
+          {saving ? 'Generating...' : 'Generate invoice'}
+        </button>
+      </form>
+
+      <div className="list" style={{ marginTop: 20 }}>
+        {list?.length ? list.map(v => {
+          const items = v.items || [];
+          const sub = items.reduce((a, i) => a + (Number(i.rate) || 0) * (Number(i.qty) || 0), 0);
+          const t = Math.max(0, sub - (Number(v.adv) || 0));
+          return (
+            <div className="card" key={v.id}>
+              <div className="row">
+                <div>
+                  <b>{v.no}</b> · {v.name}
+                  <div className="mu">{fmtD(v.date)} → due {fmtD(v.due)} · {inr(t)}</div>
+                  {!!items.length && (
+                    <div className="mu" style={{ marginTop: 6 }}>
+                      {items.map((it, idx) => (
+                        <div key={idx}>
+                          {it.d} — {it.qty} × {inr(it.rate)} = <b>{inr((Number(it.qty) || 0) * (Number(it.rate) || 0))}</b>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button type="button" className="btn o s" onClick={() => setView(v)}>Preview</button>
+                  <button type="button" className="btn s" disabled={!S || downloadingId === v.id} onClick={() => onDownload(v)}>
+                    {downloadingId === v.id ? 'Generating...' : 'Download PDF'}
+                  </button>
+                  <button type="button" className="btn d s" onClick={() => remove('/admin/invoices/' + v.id, load)}>Delete</button>
+                </div>
+              </div>
+            </div>
+          );
+        }) : <Empty t="No invoices yet." />}
+      </div>
+
+      {view && S && (
+        <Modal onClose={() => setView(null)}>
+          <div style={{ overflow: 'auto', maxHeight: '80vh' }}>
+            <div style={{ zoom: 0.62 }} dangerouslySetInnerHTML={{ __html: invHTML(view, S) }} />
+          </div>
+        </Modal>
+      )}
+    </>
+  );
 }
